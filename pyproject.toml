@@ -1,0 +1,27 @@
+[project]
+name = "pdf-parser"
+version = "0.1.0"
+description = "Read a recipe PDF (file or URL) and write the recipe as JSON."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.7",
+    "pypdf>=5.0",
+]
+
+[project.scripts]
+pdf-parser = "pdf_parser.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pdf_parser"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

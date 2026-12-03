@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+*.egg-info/
+
+# Results and your own PDF files stay on your computer.
+output/
+*.pdf
+
+# Secrets and local settings.
+.env
+.claude/
+.DS_Store
