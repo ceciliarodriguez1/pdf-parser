@@ -7,6 +7,7 @@ dist/
 
 # Results and your own PDF files stay on your computer.
 output/
+recipes/
 *.pdf
 
 # Secrets and local settings.

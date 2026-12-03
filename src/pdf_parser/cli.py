@@ -10,21 +10,18 @@ from . import extract, fields, loader, store
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pdf-parser",
-        description="Read a recipe PDF (file or URL) and write the recipe as JSON.",
+        description="Read a recipe PDF (file or URL) and print the recipe as JSON.",
     )
     parser.add_argument("input", help="path of a PDF file, or URL of a PDF")
+    parser.add_argument("--out", type=Path, help="folder to save the recipe JSON file in")
     parser.add_argument(
-        "-o", "--output-dir", type=Path, default=Path("output"),
-        help="folder for the JSON files (default: output)",
+        "--id", type=int,
+        help="id of the recipe (default: 1, or the next free number in the --out folder)",
     )
-    parser.add_argument("--id", type=int, help="id of the recipe (default: next free number)")
     parser.add_argument("--model", help="Claude model, for example sonnet or opus")
     parser.add_argument(
         "--allow-active-content", action="store_true",
         help="read a PDF that contains scripts or attached files (the program never runs them)",
-    )
-    parser.add_argument(
-        "--stdout", action="store_true", help="print the JSON and do not save a file"
     )
     args = parser.parse_args(argv)
 
@@ -43,14 +40,19 @@ def main(argv: list[str] | None = None) -> int:
     for warning in extracted.warnings + found.warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
 
-    recipe_id = args.id if args.id is not None else store.next_id(args.output_dir)
+    if args.id is not None:
+        recipe_id = args.id
+    elif args.out:
+        recipe_id = store.next_id(args.out)
+    else:
+        recipe_id = 1
     recipe = store.build(found.fields, source=pdf.source, recipe_id=recipe_id)
 
-    if args.stdout:
-        sys.stdout.write(store.to_json(recipe))
-    else:
-        path = store.save(recipe, args.output_dir)
-        print(f"Saved: {path}")
+    # Print the recipe. Save a file only if the user gives --out.
+    sys.stdout.write(store.to_json(recipe))
+    if args.out:
+        path = store.save(recipe, args.out)
+        print(f"Saved: {path}", file=sys.stderr)
     return 0
 
 

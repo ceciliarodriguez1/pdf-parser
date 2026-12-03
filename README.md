@@ -37,13 +37,17 @@ claude    # one time only: log in, then exit
 ## Use
 
 ```sh
+# Print the recipe in the terminal
 uv run pdf-parser recipe.pdf
 uv run pdf-parser https://example.com/recipe.pdf
+
+# Also save the recipe as a JSON file in the folder "recipes"
+uv run pdf-parser recipe.pdf --out recipes/
 ```
 
 Tip: drag a PDF into the terminal window to type its path.
 
-The result goes into the `output` folder.
+The program does not save a file unless you add `--out`.
 
 ## Output
 
@@ -77,7 +81,7 @@ The result goes into the `output` folder.
 | Field | Rule |
 |---|---|
 | `source` | `"pdf"` for a file. The URL for a URL. |
-| `id` | The next free number in the output folder. |
+| `id` | `1`. With `--out`, the next free number in that folder. |
 | `active` | Always `true` for a new recipe. |
 | All other fields | `null` if the PDF does not give the value. |
 
@@ -85,17 +89,17 @@ The result goes into the `output` folder.
 
 | Option | Effect |
 |---|---|
-| `-o FOLDER` | Save in a different folder |
+| `--out FOLDER` | Also save the recipe as a JSON file in the folder |
 | `--id NUMBER` | Set the `id` yourself |
 | `--model NAME` | Pick a Claude model, for example `sonnet` |
-| `--stdout` | Print the JSON and save no file |
 | `--allow-active-content` | Read a PDF that has scripts or attached files |
 
 ## Privacy
 
 - The PDF content goes to Claude through your own account.
 - The program does not read or store your login.
-- Git ignores the `output` folder and all `.pdf` files.
+- The program does not keep your recipes. It saves a file only with `--out`.
+- Git ignores all `.pdf` files.
 
 ## Safety
 

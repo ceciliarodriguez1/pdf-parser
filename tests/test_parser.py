@@ -90,21 +90,37 @@ def test_next_id(tmp_path):
     assert store.next_id(tmp_path) == 8
 
 
-def test_cli_saves_a_file(tmp_path, monkeypatch):
-    pdf = tmp_path / "recipe.pdf"
-    pdf.write_bytes(blank_pdf())
-    out = tmp_path / "out"
+def fake_pipeline(monkeypatch):
     monkeypatch.setattr(
         extract, "extract", lambda data, allow_active_content=False: extract.Extracted("x" * 200, 1)
     )
     found = fields.Found(RecipeFields.model_validate(EXAMPLE_FIELDS))
     monkeypatch.setattr(fields, "from_text", lambda text, model=None: found)
-    assert cli.main([str(pdf), "-o", str(out)]) == 0
-    (saved,) = out.glob("*.json")
-    data = json.loads(saved.read_text())
-    assert data["source"] == "pdf"
-    assert data["id"] == 1
-    assert data["active"] is True
+
+
+def test_cli_prints_and_saves_no_file(tmp_path, monkeypatch, capsys):
+    pdf = tmp_path / "recipe.pdf"
+    pdf.write_bytes(blank_pdf())
+    fake_pipeline(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main([str(pdf)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data == {"source": "pdf", "id": 1, **EXAMPLE_FIELDS, "active": True}
+    assert [path.name for path in tmp_path.iterdir()] == ["recipe.pdf"]
+
+
+def test_cli_saves_a_file_with_out(tmp_path, monkeypatch, capsys):
+    pdf = tmp_path / "recipe.pdf"
+    pdf.write_bytes(blank_pdf())
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "old.json").write_text('{"id": 4}')
+    fake_pipeline(monkeypatch)
+    assert cli.main([str(pdf), "--out", str(out)]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    (saved,) = [path for path in out.glob("*.json") if path.name != "old.json"]
+    assert json.loads(saved.read_text()) == printed
+    assert printed["id"] == 5
 
 
 def test_claude_reply_is_checked(monkeypatch):
