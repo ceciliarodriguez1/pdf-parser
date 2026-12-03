@@ -106,6 +106,7 @@ The program does not save a file unless you add `--out`.
 | Risk | Guard |
 |---|---|
 | Damaged PDF | A separate process reads the PDF. A damaged PDF gives a clear error. |
+| Encrypted PDF that needs a password | The program refuses the PDF, because it cannot check the content. |
 | Scripts or attached files in the PDF | The program refuses the PDF. It never runs PDF content. |
 | PDF that gives instructions to Claude | Claude gets no tools and treats the PDF as data. The program shows a warning. |
 | PDF that makes the program slow | Limits: 50 MB, 100 pages, 60 seconds to read, 120 seconds to download. |

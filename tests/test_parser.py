@@ -330,3 +330,30 @@ def test_refuses_a_result_that_is_too_large(monkeypatch):
     fake_claude(monkeypatch, {**EXAMPLE_FIELDS, "name": "x" * 5000, INSTRUCTIONS_FLAG: False})
     with pytest.raises(fields.FieldsError):
         fields.from_text("some text")
+
+
+def encrypted_pdf(user_password: str, algorithm: str) -> bytes:
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    add_script(writer) if user_password == "" and algorithm == "script" else None
+    algorithm = "AES-256" if algorithm == "script" else algorithm
+    writer.encrypt(user_password=user_password, owner_password="owner", algorithm=algorithm)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
+def test_refuses_a_pdf_that_needs_a_password(algorithm):
+    with pytest.raises(extract.ExtractError, match="password"):
+        extract.extract(encrypted_pdf("secret", algorithm))
+
+
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-256"])
+def test_reads_an_encrypted_pdf_that_needs_no_password(algorithm):
+    assert extract.extract(encrypted_pdf("", algorithm)).pages == 1
+
+
+def test_finds_a_script_in_an_encrypted_pdf():
+    with pytest.raises(extract.ExtractError, match="script"):
+        extract.extract(encrypted_pdf("", "script"))

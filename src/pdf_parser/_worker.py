@@ -89,7 +89,11 @@ def read(data: bytes) -> dict:
 
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted and not reader.decrypt(""):
-        return {"ok": False, "error": "The PDF has a password."}
+        return {
+            "ok": False,
+            "error": "Refused: the PDF is encrypted and needs a password. "
+            "The program cannot read or check its content.",
+        }
 
     page_count = len(reader.pages)
     if page_count == 0:
