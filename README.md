@@ -1,45 +1,49 @@
-# pdf-parser
+<h1 align="center">pdf-parser</h1>
 
-Read a recipe PDF and write the recipe as one JSON file.
+<p align="center">
+  <b>Turn a recipe PDF into clean JSON.</b><br>
+  Give it a file or a URL. Get one tidy recipe back.
+</p>
 
-The input is a PDF file on your computer or the URL of a PDF.
+<p align="center">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11+-blue">
+  <img alt="No API key" src="https://img.shields.io/badge/API%20key-not%20needed-brightgreen">
+</p>
 
-## What you need
+---
 
-- Python 3.11 or later
-- [uv](https://docs.astral.sh/uv/)
-- [Claude Code](https://claude.com/claude-code), logged in with your Claude account
+## What it does
 
-The program does not use an API key. It runs the `claude` command, and
-`claude` uses the account that is logged in on your computer. The program
-does not read or store your login.
+```
+recipe.pdf  ──▶  pdf-parser  ──▶  recipe.json
+```
 
-## Install
+- Reads a PDF from your computer or from a URL
+- Reads scanned PDFs too
+- Writes the same JSON format each time
+- Uses your Claude login. No API key.
+
+## Quick start
+
+You need [Python 3.11+](https://www.python.org/), [uv](https://docs.astral.sh/uv/) and [Claude Code](https://claude.com/claude-code).
 
 ```sh
 git clone <URL of this repository>
 cd pdf-parser
 uv sync
-claude        # one time only: log in, then exit
+claude    # one time only: log in, then exit
 ```
 
 ## Use
 
 ```sh
-uv run pdf-parser path/to/recipe.pdf
+uv run pdf-parser recipe.pdf
 uv run pdf-parser https://example.com/recipe.pdf
 ```
 
-You can drag a PDF file into the terminal window to type its path.
+Tip: drag a PDF into the terminal window to type its path.
 
-The program saves the result in the `output` folder.
-
-| Option | Effect |
-|---|---|
-| `-o FOLDER` | Save the JSON file in a different folder. |
-| `--id NUMBER` | Set the `id`. The default is the next free number in the folder. |
-| `--model NAME` | Use a specific Claude model, for example `sonnet`. |
-| `--stdout` | Print the JSON. Do not save a file. |
+The result goes into the `output` folder.
 
 ## Output
 
@@ -70,31 +74,44 @@ The program saves the result in the `output` folder.
 }
 ```
 
-- `source` is `"pdf"` for a file on your computer. For a URL, `source` is the URL.
-- A field is `null` if the PDF does not give the value.
-- `active` is `true` for each new recipe.
+| Field | Rule |
+|---|---|
+| `source` | `"pdf"` for a file. The URL for a URL. |
+| `id` | The next free number in the output folder. |
+| `active` | Always `true` for a new recipe. |
+| All other fields | `null` if the PDF does not give the value. |
 
-## How it works
+## Options
 
-1. `loader.py` opens the file or downloads the URL.
-2. `extract.py` gets the text from the PDF.
-3. `fields.py` sends the text to Claude. Claude returns the fields.
-4. `schema.py` checks the fields against the recipe format.
-5. `store.py` adds `source`, `id` and `active`, then saves the JSON file.
-
-If the PDF is a scan with no text, Claude reads the page images.
+| Option | Effect |
+|---|---|
+| `-o FOLDER` | Save in a different folder |
+| `--id NUMBER` | Set the `id` yourself |
+| `--model NAME` | Pick a Claude model, for example `sonnet` |
+| `--stdout` | Print the JSON and save no file |
+| `--allow-active-content` | Read a PDF that has scripts or attached files |
 
 ## Privacy
 
-- The program sends the content of the PDF to Claude through your account.
-- Claude gets no tools for a PDF with text. For a scan, Claude can read only
-  a temporary copy of that one PDF.
+- The PDF content goes to Claude through your own account.
+- The program does not read or store your login.
 - Git ignores the `output` folder and all `.pdf` files.
+
+## Safety
+
+| Risk | Guard |
+|---|---|
+| Damaged PDF | A separate process reads the PDF. A damaged PDF gives a clear error. |
+| Scripts or attached files in the PDF | The program refuses the PDF. It never runs PDF content. |
+| PDF that gives instructions to Claude | Claude gets no tools and treats the PDF as data. The program shows a warning. |
+| PDF that makes the program slow | Limits: 50 MB, 100 pages, 60 seconds to read, 120 seconds to download. |
+| URL that points at your computer or a private network | The program refuses the URL and each redirect. It connects only to the address that it checked, which stops DNS rebinding. |
+
+This program is not an antivirus program. Scan a PDF from an unknown source
+before you open it in a PDF viewer.
 
 ## Tests
 
 ```sh
 uv run pytest
 ```
-
-The tests do not call Claude.

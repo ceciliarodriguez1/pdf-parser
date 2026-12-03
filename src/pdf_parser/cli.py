@@ -20,15 +20,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--id", type=int, help="id of the recipe (default: next free number)")
     parser.add_argument("--model", help="Claude model, for example sonnet or opus")
     parser.add_argument(
+        "--allow-active-content", action="store_true",
+        help="read a PDF that contains scripts or attached files (the program never runs them)",
+    )
+    parser.add_argument(
         "--stdout", action="store_true", help="print the JSON and do not save a file"
     )
     args = parser.parse_args(argv)
 
     try:
         pdf = loader.load(args.input)
-        text = extract.extract_text(pdf.data)
-        if extract.has_enough_text(text):
-            found = fields.from_text(text, model=args.model)
+        extracted = extract.extract(pdf.data, allow_active_content=args.allow_active_content)
+        if extract.has_enough_text(extracted.text):
+            found = fields.from_text(extracted.text, model=args.model)
         else:
             print("The PDF has no text. Claude will read the page images.", file=sys.stderr)
             found = fields.from_pdf(pdf.data, model=args.model)
@@ -36,8 +40,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
+    for warning in extracted.warnings + found.warnings:
+        print(f"WARNING: {warning}", file=sys.stderr)
+
     recipe_id = args.id if args.id is not None else store.next_id(args.output_dir)
-    recipe = store.build(found, source=pdf.source, recipe_id=recipe_id)
+    recipe = store.build(found.fields, source=pdf.source, recipe_id=recipe_id)
 
     if args.stdout:
         sys.stdout.write(store.to_json(recipe))
