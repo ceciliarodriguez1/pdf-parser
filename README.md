@@ -12,10 +12,22 @@
 
 ---
 
-## What it does
+## How it works
 
-```
-recipe.pdf  ──▶  pdf-parser  ──▶  recipe.json
+```mermaid
+flowchart TD
+    A["PDF file or URL"] --> B["Load<br/>(URL checks, 50 MB limit)"]
+    B --> C["Read the text in a separate process<br/>(100 pages, 60 seconds)"]
+    C --> D{"Is the PDF safe?"}
+    D -- "Password, script or attached file" --> X["Refuse with a clear error"]
+    D -- "Yes" --> E{"Does the PDF have text?"}
+    E -- "Yes" --> F["Claude reads the text<br/>(no tools)"]
+    E -- "No (scan)" --> G["Claude reads the page images<br/>(one file, no other tools)"]
+    F --> H["Translate to English<br/>and fill the recipe fields"]
+    G --> H
+    H --> I{"Do the fields match<br/>the recipe format?"}
+    I -- "No" --> X
+    I -- "Yes" --> J["Print JSON<br/>(save a file with --out)"]
 ```
 
 - Reads a PDF from your computer or from a URL
@@ -44,6 +56,9 @@ uv run pdf-parser https://example.com/recipe.pdf
 
 # Also save the recipe as a JSON file in the folder "recipes"
 uv run pdf-parser recipe.pdf --out recipes/
+
+# A PDF with more than one recipe: print a JSON list
+uv run pdf-parser cookbook.pdf --all
 ```
 
 Tip: drag a PDF into the terminal window to type its path.
@@ -116,9 +131,3 @@ The program does not save a file unless you add `--out`.
 
 This program is not an antivirus program. Scan a PDF from an unknown source
 before you open it in a PDF viewer.
-
-## Tests
-
-```sh
-uv run pytest
-```
