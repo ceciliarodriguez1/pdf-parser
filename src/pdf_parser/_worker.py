@@ -14,6 +14,8 @@ import sys
 
 MAX_PAGES = 100
 MAX_TEXT_CHARS = 200_000
+# A page with less text than this is a scan (or a page with only a picture).
+MIN_PAGE_CHARS = 20
 MAX_OBJECTS = 200_000
 MAX_DEPTH = 25
 MEMORY_LIMIT_BYTES = 2 * 1024**3
@@ -107,30 +109,90 @@ def read(data: bytes) -> dict:
     active = find_active_content(reader, data)
 
     parts: list[str] = []
+    scan_pages: list[int] = []
     total = 0
     cut = False
-    for page in reader.pages:
-        text = (page.extract_text() or "").strip()
+    for number, page in enumerate(reader.pages):
+        try:
+            text = (page.extract_text() or "").strip()
+        except Exception:
+            # A page that the library cannot read goes to Claude as an image.
+            text = ""
         if total + len(text) > MAX_TEXT_CHARS:
             parts.append(text[: MAX_TEXT_CHARS - total])
             cut = True
             break
+        # A scanned page has no text, or only a little text, or text that
+        # is not real (a bad font map or a bad OCR layer).
+        if len(text) < MIN_PAGE_CHARS or looks_garbled(text):
+            scan_pages.append(number)
+            text = ""
         parts.append(text)
         total += len(text)
     return {
         "ok": True,
-        "text": "\n\n".join(parts).strip(),
+        "text": "\n\n".join(part for part in parts if part).strip(),
+        "page_texts": parts,
+        "scan_pages": scan_pages,
         "pages": page_count,
         "active": active,
         "cut": cut,
     }
 
 
+def looks_garbled(text: str) -> bool:
+    """Return True if the text of a page is probably not real text."""
+    if text.count("(cid:") >= 3:
+        return True
+    visible = [char for char in text if not char.isspace()]
+    if not visible:
+        return True
+    bad = sum(1 for char in visible if char == "�" or "" <= char <= "")
+    if bad / len(visible) > 0.2:
+        return True
+    # Real text is mostly letters and digits.
+    good = sum(1 for char in visible if char.isalnum())
+    return good / len(visible) < 0.5
+
+
+def split(data: bytes, groups: list[list[int]]) -> dict:
+    """Make a small PDF for each group of page numbers (first page is 0).
+
+    The new PDFs have only the page content. They have no annotations and no
+    page actions, so no link or script goes to the next step.
+    """
+    import base64
+
+    from pypdf import PdfReader, PdfWriter
+
+    reader = PdfReader(io.BytesIO(data))
+    if reader.is_encrypted and not reader.decrypt(""):
+        return {"ok": False, "error": "The PDF needs a password."}
+    count = len(reader.pages)
+    chunks = []
+    for group in groups:
+        writer = PdfWriter()
+        for number in group:
+            if not isinstance(number, int) or not 0 <= number < count:
+                return {"ok": False, "error": "A page number is not valid."}
+            new = writer.add_page(reader.pages[number])
+            for key in ("/Annots", "/AA"):
+                if key in new:
+                    del new[key]
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        chunks.append(base64.b64encode(buffer.getvalue()).decode("ascii"))
+    return {"ok": True, "chunks": chunks}
+
+
 def main() -> int:
     _limit_memory()
     data = sys.stdin.buffer.read()
     try:
-        reply = read(data)
+        if len(sys.argv) > 2 and sys.argv[1] == "split":
+            reply = split(data, json.loads(sys.argv[2]))
+        else:
+            reply = read(data)
     except MemoryError:
         reply = {"ok": False, "error": "The PDF needs too much memory."}
     except RecursionError:

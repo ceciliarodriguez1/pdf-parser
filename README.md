@@ -20,18 +20,19 @@ flowchart LR
     B --> C["Read the text in a separate process<br/>(100 pages, 60 seconds)"]
     C --> D{"Is the PDF safe?"}
     D -- "Password, script or attached file" --> X["Refuse with a clear error"]
-    D -- "Yes" --> E{"Does the PDF have text?"}
-    E -- "Yes" --> F["Claude reads the text<br/>(no tools)"]
-    E -- "No (scan)" --> G["Claude reads the page images<br/>(one file, no other tools)"]
-    F --> H["Translate to English<br/>and fill the recipe fields"]
-    G --> H
+    D -- "Yes" --> E{"Which pages are scans?<br/>(checked page by page)"}
+    E -- "Scanned pages" --> G["Claude copies the text of these pages<br/>(4 pages at a time, one small file, no other tools)"]
+    E -- "Text pages" --> F["Use the text as it is"]
+    G --> M["Put all text in page order"]
+    F --> M
+    M --> H["Claude translates to English<br/>and fills the recipe fields (no tools)"]
     H --> I{"Do the fields match<br/>the recipe format?"}
     I -- "No" --> X
     I -- "Yes" --> J["Print JSON<br/>(save a file with --out)"]
 ```
 
 - Reads a PDF from your computer or from a URL
-- Reads scanned PDFs too
+- Reads scanned PDFs, and PDFs that mix text pages and scanned pages
 - Reads a PDF in any language. The output is always in English.
 - Writes the same JSON format each time
 - Uses your Claude login. No API key.
@@ -64,6 +65,14 @@ uv run pdf-parser cookbook.pdf --all
 Tip: drag a PDF into the terminal window to type its path.
 
 The program does not save a file unless you add `--out`.
+
+## Scanned PDFs
+
+- The program checks each page. A page with no text, with very little text, or with text that is not real (for example a bad font) counts as a scan.
+- Claude copies the text of the scanned pages, 4 pages at a time. It does not translate in this step.
+- A group that fails is tried one more time. If it fails again, the program still gives the other pages and shows a warning.
+- The program warns you about each page that Claude could not read clearly. Check these pages in the result.
+- The limit is 48 scanned pages in one PDF.
 
 ## Output
 

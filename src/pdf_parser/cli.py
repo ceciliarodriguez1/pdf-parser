@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import extract, fields, loader, store
+from . import extract, fields, loader, scan, store
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,26 +33,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pdf = loader.load(args.input)
         extracted = extract.extract(pdf.data, allow_active_content=args.allow_active_content)
-        has_text = extract.has_enough_text(extracted.text)
-        if not has_text:
-            print("The PDF has no text. Claude will read the page images.", file=sys.stderr)
+        if extracted.scan_pages:
+            count = len(extracted.scan_pages)
+            print(
+                f"{count} of {extracted.pages} pages are scans. Claude will copy their text.",
+                file=sys.stderr,
+            )
+        completed = scan.complete(pdf.data, extracted, model=args.model)
+        if not extract.has_enough_text(completed.text):
+            raise extract.ExtractError("The PDF has no readable text.")
         if args.all:
             found = None
-            many = (
-                fields.all_from_text(extracted.text, model=args.model) if has_text
-                else fields.all_from_pdf(pdf.data, model=args.model)
-            )
+            many = fields.all_from_text(completed.text, model=args.model)
         else:
             many = None
-            found = (
-                fields.from_text(extracted.text, model=args.model) if has_text
-                else fields.from_pdf(pdf.data, model=args.model)
-            )
+            found = fields.from_text(completed.text, model=args.model)
     except (loader.LoadError, extract.ExtractError, fields.FieldsError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    for warning in extracted.warnings + (many or found).warnings:
+    for warning in extracted.warnings + completed.warnings + (many or found).warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
 
     if args.id is not None:
