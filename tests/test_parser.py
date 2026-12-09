@@ -357,3 +357,32 @@ def test_reads_an_encrypted_pdf_that_needs_no_password(algorithm):
 def test_finds_a_script_in_an_encrypted_pdf():
     with pytest.raises(extract.ExtractError, match="script"):
         extract.extract(encrypted_pdf("", "script"))
+
+
+def test_all_gives_each_recipe(monkeypatch):
+    second = {**EXAMPLE_FIELDS, "name": "Second recipe"}
+    empty = {**EXAMPLE_FIELDS, "name": "Contents", "ingredients": "", "recipe": ""}
+    seen = fake_claude(monkeypatch, {"recipes": [EXAMPLE_FIELDS, second, empty, {"name": ""}], INSTRUCTIONS_FLAG: False})
+    found = fields.all_from_text("some text")
+    assert [r.name for r in found.recipes] == [EXAMPLE_FIELDS["name"], "Second recipe"]
+    assert found.warnings == []
+    assert seen is not None
+
+
+def test_all_with_no_recipe_is_an_error(monkeypatch):
+    fake_claude(monkeypatch, {"recipes": [], INSTRUCTIONS_FLAG: False})
+    with pytest.raises(fields.FieldsError):
+        fields.all_from_text("some text")
+
+
+def test_cli_all_prints_a_list(tmp_path, monkeypatch, capsys):
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(blank_pdf())
+    fake_pipeline(monkeypatch)
+    one = RecipeFields.model_validate(EXAMPLE_FIELDS)
+    two = RecipeFields.model_validate({**EXAMPLE_FIELDS, "name": "Second recipe"})
+    monkeypatch.setattr(fields, "all_from_text", lambda text, model=None: fields.FoundAll([one, two]))
+    assert cli.main([str(pdf), "--all"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert [r["name"] for r in printed] == [EXAMPLE_FIELDS["name"], "Second recipe"]
+    assert [r["id"] for r in printed] == [1, 2]

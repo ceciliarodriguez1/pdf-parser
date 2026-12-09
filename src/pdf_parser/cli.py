@@ -1,6 +1,7 @@
 """The command line program."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -18,6 +19,10 @@ def main(argv: list[str] | None = None) -> int:
         "--id", type=int,
         help="id of the recipe (default: 1, or the next free number in the --out folder)",
     )
+    parser.add_argument(
+        "--all", action="store_true",
+        help="read each recipe of a PDF that has more than one, and print a JSON list",
+    )
     parser.add_argument("--model", help="Claude model, for example sonnet or opus")
     parser.add_argument(
         "--allow-active-content", action="store_true",
@@ -28,16 +33,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pdf = loader.load(args.input)
         extracted = extract.extract(pdf.data, allow_active_content=args.allow_active_content)
-        if extract.has_enough_text(extracted.text):
-            found = fields.from_text(extracted.text, model=args.model)
-        else:
+        has_text = extract.has_enough_text(extracted.text)
+        if not has_text:
             print("The PDF has no text. Claude will read the page images.", file=sys.stderr)
-            found = fields.from_pdf(pdf.data, model=args.model)
+        if args.all:
+            found = None
+            many = (
+                fields.all_from_text(extracted.text, model=args.model) if has_text
+                else fields.all_from_pdf(pdf.data, model=args.model)
+            )
+        else:
+            many = None
+            found = (
+                fields.from_text(extracted.text, model=args.model) if has_text
+                else fields.from_pdf(pdf.data, model=args.model)
+            )
     except (loader.LoadError, extract.ExtractError, fields.FieldsError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    for warning in extracted.warnings + found.warnings:
+    for warning in extracted.warnings + (many or found).warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
 
     if args.id is not None:
@@ -46,6 +61,19 @@ def main(argv: list[str] | None = None) -> int:
         recipe_id = store.next_id(args.out)
     else:
         recipe_id = 1
+
+    if many is not None:
+        # A list, also for one recipe. The ids count up from the first id.
+        recipes = [
+            store.build(item, source=pdf.source, recipe_id=recipe_id + index)
+            for index, item in enumerate(many.recipes)
+        ]
+        sys.stdout.write(json.dumps([r.model_dump() for r in recipes], indent=2, ensure_ascii=False) + "\n")
+        if args.out:
+            for recipe in recipes:
+                print(f"Saved: {store.save(recipe, args.out)}", file=sys.stderr)
+        return 0
+
     recipe = store.build(found.fields, source=pdf.source, recipe_id=recipe_id)
 
     # Print the recipe. Save a file only if the user gives --out.

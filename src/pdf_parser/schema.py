@@ -95,3 +95,30 @@ FIELDS_JSON_SCHEMA: dict = {
         },
     },
 }
+
+
+# The largest number of recipes that the program reads from one PDF.
+MAX_RECIPES = 40
+
+# JSON Schema for a PDF with more than one recipe: a list of the same fields.
+ALL_JSON_SCHEMA: dict = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["recipes", INSTRUCTIONS_FLAG],
+    "properties": {
+        INSTRUCTIONS_FLAG: {"type": "boolean"},
+        "recipes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": list(RecipeFields.model_fields),
+                "properties": {
+                    name: value
+                    for name, value in FIELDS_JSON_SCHEMA["properties"].items()
+                    if name != INSTRUCTIONS_FLAG
+                },
+            },
+        },
+    },
+}

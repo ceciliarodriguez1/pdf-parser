@@ -91,6 +91,7 @@ The program does not save a file unless you add `--out`.
 |---|---|
 | `--out FOLDER` | Also save the recipe as a JSON file in the folder |
 | `--id NUMBER` | Set the `id` yourself |
+| `--all` | Read each recipe of a PDF that has more than one (40 at most). The program prints a JSON list |
 | `--model NAME` | Pick a Claude model, for example `sonnet` |
 | `--allow-active-content` | Read a PDF that has scripts or attached files |
 
