@@ -20,6 +20,7 @@ recipe.pdf  ──▶  pdf-parser  ──▶  recipe.json
 
 - Reads a PDF from your computer or from a URL
 - Reads scanned PDFs too
+- Reads a PDF in any language. The output is always in English.
 - Writes the same JSON format each time
 - Uses your Claude login. No API key.
 

@@ -14,3 +14,5 @@ recipes/
 .env
 .claude/
 .DS_Store
+
+temp_tests/

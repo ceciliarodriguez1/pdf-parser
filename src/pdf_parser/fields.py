@@ -25,17 +25,22 @@ SYSTEM_PROMPT = """\
 You read one recipe document and return its fields as JSON.
 
 Rules:
+- The document can be in any language. Write all output in English. Translate \
+the name, tags, category, ingredients and recipe into English. Keep proper \
+names of dishes when they have no English name. Keep the meaning, the \
+quantities and the number of steps. Do not add or remove information.
 - Use only values that the document gives. Do not guess. If the document \
 does not give a value, use null. For tags, use an empty list.
 - name: the title of the recipe.
-- tags: short lowercase labels that the document gives. Do not invent tags.
+- tags: short lowercase English labels that the document gives. Do not invent tags.
 - category: the category or course that the document gives, or null.
 - serves: the number of servings as an integer. For a range, use the lower number.
 - prep_minutes, cook_minutes, total_minutes: integers in minutes. Convert \
 hours to minutes. Set total_minutes only if the document gives it, or if it \
 gives both the prep time and the cook time (then add them).
 - ingredients: one ingredient on each line, with "\\n" between lines. Keep \
-the quantities and units as written.
+the quantities as written. Write the units in English (for example "EL" \
+becomes "tbsp"). Do not convert between unit systems.
 - recipe: the method as numbered steps ("1. ...", "2. ..."), one step on \
 each line. Keep the meaning of each step.
 - nutrition: values for one serving. Use grams for the *_g fields. If the \
