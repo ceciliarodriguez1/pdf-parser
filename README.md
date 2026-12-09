@@ -15,7 +15,7 @@
 ## How it works
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["PDF file or URL"] --> B["Load<br/>(URL checks, 50 MB limit)"]
     B --> C["Read the text in a separate process<br/>(100 pages, 60 seconds)"]
     C --> D{"Is the PDF safe?"}
