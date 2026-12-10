@@ -10,6 +10,7 @@ attached files or start programs that the PDF contains.
 
 import io
 import json
+import re
 import sys
 
 MAX_PAGES = 100
@@ -110,6 +111,8 @@ def read(data: bytes) -> dict:
 
     parts: list[str] = []
     scan_pages: list[int] = []
+    hybrid_pages: list[int] = []
+    suspect_pages: list[int] = []
     total = 0
     cut = False
     for number, page in enumerate(reader.pages):
@@ -127,6 +130,11 @@ def read(data: bytes) -> dict:
         if len(text) < MIN_PAGE_CHARS or looks_garbled(text):
             scan_pages.append(number)
             text = ""
+        elif is_hybrid(page):
+            # A picture of the page with a hidden text layer from OCR.
+            hybrid_pages.append(number)
+            if ocr_looks_bad(text):
+                suspect_pages.append(number)
         parts.append(text)
         total += len(text)
     return {
@@ -134,10 +142,77 @@ def read(data: bytes) -> dict:
         "text": "\n\n".join(part for part in parts if part).strip(),
         "page_texts": parts,
         "scan_pages": scan_pages,
+        "hybrid_pages": hybrid_pages,
+        "suspect_pages": suspect_pages,
         "pages": page_count,
         "active": active,
         "cut": cut,
     }
+
+
+# Text render mode 3 means "do not show". OCR programs use it for the hidden layer.
+_HIDDEN_TEXT = re.compile(rb"(?<![\w.])3\s+Tr(?![\w])")
+MAX_CONTENT_BYTES = 8 * 1024 * 1024
+
+
+def _resources(page) -> dict:
+    try:
+        return page.get("/Resources") or {}
+    except Exception:
+        return {}
+
+
+def _has_image(resources, depth: int = 0) -> bool:
+    """Return True if the page resources hold a picture (also inside one form)."""
+    try:
+        xobjects = resources.get("/XObject") or {}
+        for key in list(xobjects):
+            item = xobjects[key].get_object()
+            subtype = item.get("/Subtype")
+            if subtype == "/Image":
+                return True
+            if subtype == "/Form" and depth < 1 and _has_image(item.get("/Resources") or {}, depth + 1):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _has_hidden_text(page, resources) -> bool:
+    try:
+        fonts = resources.get("/Font") or {}
+        for key in list(fonts):
+            name = str(fonts[key].get_object().get("/BaseFont", ""))
+            if "GlyphLess" in name:  # The font that Tesseract and OCRmyPDF use.
+                return True
+        contents = page.get_contents()
+        data = contents.get_data()[:MAX_CONTENT_BYTES] if contents is not None else b""
+        return bool(_HIDDEN_TEXT.search(data))
+    except Exception:
+        return False
+
+
+def is_hybrid(page) -> bool:
+    """Return True if the page is a picture with a hidden text layer."""
+    resources = _resources(page)
+    return _has_image(resources) and _has_hidden_text(page, resources)
+
+
+def ocr_looks_bad(text: str) -> bool:
+    """Return True if the text has the typical mistakes of OCR.
+
+    This is a quick check with no dictionary. It cannot prove that text is
+    correct. It can only find text that is clearly wrong.
+    """
+    words = text.split()
+    if len(words) < 5:
+        return False
+    count = len(words)
+    single = sum(1 for w in words if len(w) == 1 and not w.isdigit() and w.lower() not in "ai&")
+    mixed = sum(1 for w in words if re.search(r"[A-Za-z]\d+[A-Za-z]|\d[A-Za-z]+\d", w))
+    case = sum(1 for w in words if re.search(r"[a-z][A-Z]", w))
+    symbols = sum(1 for w in words if not any(c.isalnum() for c in w) and w not in {"-", "|", "&", "•", "–", "—", "*"})
+    return any(part / count > 0.1 for part in (single, mixed, case, symbols))
 
 
 def looks_garbled(text: str) -> bool:

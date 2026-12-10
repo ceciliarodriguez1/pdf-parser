@@ -74,6 +74,17 @@ The program does not save a file unless you add `--out`.
 - The program warns you about each page that Claude could not read clearly. Check these pages in the result.
 - The limit is 48 scanned pages in one PDF.
 
+## Searchable scans (hybrid PDFs)
+
+A searchable scan is a picture of each page with a hidden text layer. OCR software made that text, and it can have mistakes (for example "rnilk" for "milk", or "2OO g" for "200 g").
+
+- The program finds these pages. They have a picture and hidden text (text render mode 3, or the font that Tesseract uses).
+- Claude reads the picture of each such page. The program compares that text with the hidden text.
+- If the two texts are different, the program uses the text from the picture and shows a warning. If the numbers are different, it shows a second warning.
+- If Claude cannot check a page, the program keeps the hidden text and shows a warning.
+- `--trust-ocr` skips the check for pages whose hidden text has no typical OCR mistakes. The program still checks pages that have them. This option is cheaper, but a mistake that looks like real text stays in the result.
+- Scanned pages come first when the 48-page limit applies. The program keeps the hidden text of the other hybrid pages without a check and shows a warning.
+
 ## Output
 
 ```json
@@ -118,6 +129,7 @@ The program does not save a file unless you add `--out`.
 | `--id NUMBER` | Set the `id` yourself |
 | `--all` | Read each recipe of a PDF that has more than one (40 at most). The program prints a JSON list |
 | `--model NAME` | Pick a Claude model, for example `sonnet` |
+| `--trust-ocr` | Do not check the hidden OCR text of a searchable scan if it looks correct |
 | `--allow-active-content` | Read a PDF that has scripts or attached files |
 
 ## Privacy

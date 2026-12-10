@@ -32,6 +32,10 @@ class Extracted:
     page_texts: list[str] = field(default_factory=list)
     # The numbers of the scanned pages (the first page is 0).
     scan_pages: list[int] = field(default_factory=list)
+    # Pages that are a picture with a hidden OCR text layer. The text is in page_texts.
+    hybrid_pages: list[int] = field(default_factory=list)
+    # The hybrid pages whose hidden text has typical OCR mistakes.
+    suspect_pages: list[int] = field(default_factory=list)
 
 
 def _worker_command() -> list[str]:
@@ -102,6 +106,8 @@ def extract(data: bytes, allow_active_content: bool = False) -> Extracted:
         warnings=warnings,
         page_texts=list(reply.get("page_texts", [])),
         scan_pages=list(reply.get("scan_pages", [])),
+        hybrid_pages=list(reply.get("hybrid_pages", [])),
+        suspect_pages=list(reply.get("suspect_pages", [])),
     )
 
 

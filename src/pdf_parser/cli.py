@@ -25,6 +25,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--model", help="Claude model, for example sonnet or opus")
     parser.add_argument(
+        "--trust-ocr", action="store_true",
+        help="keep the hidden OCR text of a searchable scan if it has no typical OCR mistakes "
+        "(default: Claude checks each such page against its picture)",
+    )
+    parser.add_argument(
         "--allow-active-content", action="store_true",
         help="read a PDF that contains scripts or attached files (the program never runs them)",
     )
@@ -39,7 +44,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"{count} of {extracted.pages} pages are scans. Claude will copy their text.",
                 file=sys.stderr,
             )
-        completed = scan.complete(pdf.data, extracted, model=args.model)
+        if extracted.hybrid_pages:
+            print(
+                f"{len(extracted.hybrid_pages)} of {extracted.pages} pages have a hidden OCR text layer.",
+                file=sys.stderr,
+            )
+        completed = scan.complete(pdf.data, extracted, model=args.model, trust_ocr=args.trust_ocr)
         if not extract.has_enough_text(completed.text):
             raise extract.ExtractError("The PDF has no readable text.")
         if args.all:

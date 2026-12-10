@@ -6,6 +6,12 @@ the text of each page (it does not translate). The program then puts the
 copied text and the real text of the other pages in the page order. The next
 step (`fields.py`) reads that full text in the same way for every PDF.
 
+A hybrid PDF (a searchable scan) is a picture of each page with a hidden text
+layer that OCR software made. That layer can have mistakes, for example "rn"
+for "m" or "O" for "0". The program checks each hybrid page: Claude reads the
+picture, and the program compares the result with the hidden text. If they
+are different, the program uses the text from the picture and shows a warning.
+
 Why this way:
 - A PDF with a mix of text pages and scanned pages loses no page.
 - A long scan does not go in one big request.
@@ -13,8 +19,10 @@ Why this way:
   small file. The step that makes the fields has no tools at all.
 """
 
+import re
 import shutil
 import tempfile
+from difflib import SequenceMatcher
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +37,9 @@ WORKERS = 3  # Requests that run at the same time.
 TIMEOUT_SECONDS = 300
 TRIES = 2  # One try and one more try.
 MAX_TEXT_CHARS = 200_000
+# The hidden text and the picture text must match at least this much.
+MIN_MATCH = 0.92
+MAX_COMPARE_WORDS = 3000
 
 LEGIBILITY = ["good", "partial", "unreadable", "blank"]
 
@@ -48,6 +59,9 @@ the next column.
 table row on one line, with " | " between the cells.
 - Keep numbers, fractions, units and symbols as written (for example "1/2", \
 "1 1/2", "350 °F", "g").
+- If the file has a hidden text layer, do not trust it. It comes from OCR and \
+can have mistakes. Copy what you see in the picture of the page. If the \
+picture and the hidden text are different, the picture is correct.
 - Copy handwriting too. If a word is not clear, write your best reading. If \
 you cannot read a part at all, write [unreadable] in its place.
 - Do not describe pictures. If a picture has a label or a caption, copy that \
@@ -104,9 +118,21 @@ class _Chunk:
     flagged: bool
 
 
-def complete(data: bytes, extracted: extract.Extracted, model: str | None = None) -> Completed:
-    """Return the text of all pages. Claude copies the text of the scanned pages."""
-    if not extracted.scan_pages:
+def complete(
+    data: bytes,
+    extracted: extract.Extracted,
+    model: str | None = None,
+    trust_ocr: bool = False,
+) -> Completed:
+    """Return the text of all pages.
+
+    Claude copies the text of the scanned pages. Claude also checks the hidden
+    OCR text of hybrid pages against the picture. With `trust_ocr`, the program
+    keeps the hidden text of a hybrid page if it has no typical OCR mistakes.
+    """
+    suspect = set(extracted.suspect_pages)
+    hybrid = [n for n in extracted.hybrid_pages if not trust_ocr or n in suspect]
+    if not extracted.scan_pages and not hybrid:
         return Completed(extracted.text)
     if shutil.which("claude") is None:
         raise FieldsError(
@@ -115,12 +141,15 @@ def complete(data: bytes, extracted: extract.Extracted, model: str | None = None
         )
 
     warnings: list[str] = []
-    wanted = extracted.scan_pages[:MAX_SCAN_PAGES]
-    if len(extracted.scan_pages) > MAX_SCAN_PAGES:
-        lost = extracted.scan_pages[MAX_SCAN_PAGES:]
+    # Scanned pages first: they have no other text. Then the hybrid pages.
+    ordered = [*extracted.scan_pages, *hybrid]
+    wanted = sorted(ordered[:MAX_SCAN_PAGES])
+    lost = ordered[MAX_SCAN_PAGES:]
+    if lost:
         warnings.append(
-            f"The PDF has {len(extracted.scan_pages)} scanned pages. The limit is "
-            f"{MAX_SCAN_PAGES}. The program did not read {_pages(lost)}."
+            f"Claude can read {MAX_SCAN_PAGES} pages of one PDF. "
+            f"The program did not send {_pages(lost)} to Claude."
+            + (" For hybrid pages, the program kept the hidden text without a check." if set(lost) & set(hybrid) else "")
         )
 
     groups = [wanted[start : start + CHUNK_PAGES] for start in range(0, len(wanted), CHUNK_PAGES)]
@@ -129,24 +158,58 @@ def complete(data: bytes, extracted: extract.Extracted, model: str | None = None
         results = list(pool.map(lambda job: _copy_with_retry(*job, model), zip(pdfs, groups)))
 
     page_texts = list(extracted.page_texts) or [""] * extracted.pages
+    scans = set(extracted.scan_pages)
     flagged = False
-    failed: list[int] = []
+    failed_scans: list[int] = []
+    failed_hybrid: list[int] = []
     unclear: list[int] = []
+    different: list[int] = []
+    numbers_differ: list[int] = []
     for group, result in zip(groups, results):
         if result is None:
-            failed += group
+            failed_scans += [n for n in group if n in scans]
+            failed_hybrid += [n for n in group if n not in scans]
             continue
         flagged = flagged or result.flagged
         for number, text, legibility in zip(group, result.texts, result.legibility):
-            if number < len(page_texts):
-                page_texts[number] = text.strip()
+            if number >= len(page_texts):
+                continue
+            text = text.strip()
+            if number in scans:
+                page_texts[number] = text
+            elif legibility in ("blank", "unreadable") and page_texts[number]:
+                # Claude cannot read the picture. The hidden text is the only source.
+                failed_hybrid.append(number)
+                continue
+            else:
+                match, numbers = compare(page_texts[number], text)
+                if match < MIN_MATCH:
+                    different.append(number)
+                if numbers:
+                    numbers_differ.append(number)
+                page_texts[number] = text
             if legibility in ("partial", "unreadable"):
                 unclear.append(number)
 
-    if len(failed) == len(wanted):
+    if wanted and len(failed_scans) + len(failed_hybrid) == len(wanted) and not extracted.text:
         raise FieldsError("Claude could not read the scanned pages of the PDF.")
-    if failed:
-        warnings.append(f"Claude could not read {_pages(failed)}. The result has no text from these pages.")
+    if failed_scans:
+        warnings.append(f"Claude could not read {_pages(failed_scans)}. The result has no text from these pages.")
+    if failed_hybrid:
+        warnings.append(
+            f"Claude could not check {_pages(failed_hybrid)}. The program used the hidden text "
+            "of the PDF. This text can have OCR mistakes."
+        )
+    if different:
+        warnings.append(
+            f"The hidden text of {_pages(different)} is not the same as the picture. "
+            "The program used the text from the picture."
+        )
+    if numbers_differ:
+        warnings.append(
+            f"The numbers on {_pages(numbers_differ)} are different in the hidden text and in the "
+            "picture. Check the quantities and times for these pages."
+        )
     if unclear:
         warnings.append(f"The text on {_pages(unclear)} is not clear. Check the result for these pages.")
     if flagged:
@@ -157,6 +220,25 @@ def complete(data: bytes, extracted: extract.Extracted, model: str | None = None
         text = text[:MAX_TEXT_CHARS]
         warnings.append("The PDF has a large quantity of text. The program used only the first part.")
     return Completed(text, warnings)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def compare(hidden: str, seen: str) -> tuple[float, list[str]]:
+    """Compare the hidden OCR text with the text that Claude read in the picture.
+
+    Return the match (0 to 1) and the numbers that only one of the texts has.
+    """
+    a, b = _words(hidden), _words(seen)
+    if not a and not b:
+        return 1.0, []
+    if len(a) > MAX_COMPARE_WORDS or len(b) > MAX_COMPARE_WORDS:
+        a, b = a[:MAX_COMPARE_WORDS], b[:MAX_COMPARE_WORDS]
+    match = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    numbers = sorted({w for w in a if w.isdigit()} ^ {w for w in b if w.isdigit()})
+    return match, numbers
 
 
 def _pages(numbers: list[int]) -> str:
